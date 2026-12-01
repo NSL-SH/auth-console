@@ -187,11 +187,20 @@ func (s Scripts) OnboardingStatus() (Verb, error) {
 
 // ---- support key (Yundera only) ---------------------------------------------
 
-// supportStatusScript prints ENSURE=<raw ENSURE_SUPPORT_KEY> and one FP=<fp>
-// line per key in admin's authorized_keys. $1 = platform root, $2 = scripts.
+// supportStatusScript prints ENSURE=<raw ENSURE_SUPPORT_KEY>, then
+// ENABLED=true|false as the template's own feature-support-key.sh reads that
+// flag (absent on a template that predates the script), and one FP=<fp> line
+// per key in admin's authorized_keys. $1 = platform root, $2 = scripts.
+//
+// The template owns the flag's polarity — it changed from opt-out to opt-in on
+// 2026-12-01 — so the console asks it rather than re-deriving the rule.
 const supportStatusScript = `set -u
 root="$1"; scripts="$2"
 echo "ENSURE=$(bash "$scripts/tools/env-file-manager.sh" get ENSURE_SUPPORT_KEY "$root/.pcs.env" 2>/dev/null || true)"
+if [ -f "$scripts/tools/feature-support-key.sh" ]; then
+  bash "$scripts/tools/feature-support-key.sh" status 2>/dev/null \
+    | grep -o '"enabled":[a-z]*' | head -n1 | sed 's/"enabled":/ENABLED=/'
+fi
 home=$(getent passwd admin | cut -d: -f6)
 ak="$home/.ssh/authorized_keys"
 if [ -n "$home" ] && [ -f "$ak" ]; then

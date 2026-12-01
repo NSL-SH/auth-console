@@ -421,6 +421,23 @@ func (s *Server) supportKeyInfo(ctx context.Context) (supportKey, error) {
 	return k, nil
 }
 
+// supportEnsure decides whether the support key is switched on. enabled is the
+// template's own answer (feature-support-key.sh status) and wins when present:
+// the template owns the polarity, which became opt-in on 2026-12-01. raw is the
+// ENSURE_SUPPORT_KEY value, read with the old opt-out rule only for a template
+// too old to ship that script — which is also the only template where that rule
+// still holds.
+func supportEnsure(raw, enabled string) bool {
+	switch enabled {
+	case "true":
+		return true
+	case "false":
+		return false
+	}
+	lower := strings.ToLower(strings.TrimSpace(raw))
+	return !(lower == "false" || lower == "0" || lower == "no" || lower == "off")
+}
+
 func (s *Server) supportStatus(ctx context.Context) (map[string]any, error) {
 	k, err := s.supportKeyInfo(ctx)
 	if err != nil {
@@ -434,22 +451,22 @@ func (s *Server) supportStatus(ctx context.Context) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	raw, present := "", false
+	raw, enabled, present := "", "", false
 	for _, line := range strings.Split(res.Stdout, "\n") {
 		line = strings.TrimSpace(line)
 		switch {
 		case strings.HasPrefix(line, "ENSURE="):
 			raw = strings.TrimPrefix(line, "ENSURE=")
+		case strings.HasPrefix(line, "ENABLED="):
+			enabled = strings.TrimPrefix(line, "ENABLED=")
 		case strings.HasPrefix(line, "FP="):
 			if strings.TrimPrefix(line, "FP=") == k.Fingerprint {
 				present = true
 			}
 		}
 	}
-	lower := strings.ToLower(raw)
-	optedOut := lower == "false" || lower == "0" || lower == "no" || lower == "off"
 	return map[string]any{
-		"ensure":        !optedOut,
+		"ensure":        supportEnsure(raw, enabled),
 		"rawValue":      raw,
 		"accessEnabled": present,
 		"username":      "admin",
